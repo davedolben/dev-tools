@@ -4,9 +4,33 @@
 # Updates remote refs, prunes them, then prompts the user whether they want to delete local tracking
 # branches that correspond to deleted remotes.
 #
+# Usage: git-fetch-and-clean [-t|--tracked-only]
+#
+#   -t, --tracked-only  Only fetch remote branches that are tracked by a local branch. Use this to
+#                       speed up the fetch on repositories with tons of remote branches.
+#
+
+tracked_only=false
+for arg in "$@"; do
+  case "$arg" in
+    -t|--tracked-only) tracked_only=true ;;
+    *) echo "Unknown argument: $arg" >&2; exit 1 ;;
+  esac
+done
 
 # Update remotes
-git fetch -p
+if $tracked_only; then
+  # Fetching an explicit refspec for a branch that no longer exists on the remote fails the whole
+  # fetch, so only fetch tracked branches that still exist. The prune below handles the rest.
+  refspecs=$(git ls-remote --heads origin | awk '{print $2}' \
+    | grep -Fx -f <(git for-each-ref --format='%(upstream)' refs/heads | sed -n 's|^refs/remotes/origin/|refs/heads/|p') \
+    | sed 's|^refs/heads/\(.*\)|+refs/heads/\1:refs/remotes/origin/\1|')
+  if [[ -n "$refspecs" ]]; then
+    git fetch origin $refspecs
+  fi
+else
+  git fetch -p
+fi
 # Prune remote refs
 git remote prune origin
 # Print out tracking branches whose remote refs are gone, filtering out the current branch (starts
